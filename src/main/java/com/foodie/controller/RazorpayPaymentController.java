@@ -60,14 +60,23 @@ public class RazorpayPaymentController {
             orderRequest.put("receipt", receipt);
 
             Order order = client.orders.create(orderRequest);
-            String orderId = order.get("id");
+            JSONObject orderJson = order.toJson();
+
+            String orderId = orderJson.optString("id", "");
+            long respAmount = orderJson.optLong("amount", amountPaise);
+            String respCurrency = orderJson.optString("currency", currency);
+
+            if (orderId.isEmpty()) {
+                return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                        .body(Map.of("error", "Razorpay did not return an order id"));
+            }
 
             return ResponseEntity.ok(Map.of(
                     "order_id", orderId,
                     "orderId", orderId,
-                    "amount", order.get("amount"),
-                    "amountPaise", order.get("amount"),
-                    "currency", order.get("currency"),
+                    "amount", respAmount,
+                    "amountPaise", respAmount,
+                    "currency", respCurrency,
                     "keyId", cleanKeyId
             ));
         } catch (IllegalArgumentException ex) {
@@ -84,7 +93,7 @@ public class RazorpayPaymentController {
         } catch (Exception ex) {
             ex.printStackTrace();
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                    .body(Map.of("error", "Server error while creating order"));
+                    .body(Map.of("error", "Server error while creating order: " + ex.getMessage()));
         }
     }
 
