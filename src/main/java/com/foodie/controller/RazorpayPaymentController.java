@@ -19,44 +19,41 @@ import java.util.Map;
 @CrossOrigin(origins = "*")
 public class RazorpayPaymentController {
 
-    @Value("${RAZORPAY_KEY_ID}")
+    @Value("${RAZORPAY_KEY_ID:}")
     private String keyId;
 
-    @Value("${RAZORPAY_KEY_SECRET}")
+    @Value("${RAZORPAY_KEY_SECRET:}")
     private String keySecret;
 
     @PostMapping({"/create-order", "/payments/create-order"})
     public ResponseEntity<?> createOrder(@RequestBody Map<String, Object> payload) {
         try {
-            if (keyId == null || keyId.isBlank() || keySecret == null || keySecret.isBlank()) {
+            String cleanKeyId = keyId == null ? "" : keyId.trim();
+            String cleanKeySecret = keySecret == null ? "" : keySecret.trim();
+
+            if (cleanKeyId.isEmpty() || cleanKeySecret.isEmpty()) {
                 return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                        .body(Map.of("error", "Razorpay credentials not configured"));
+                        .body(Map.of("error", "Razorpay credentials not configured on server"));
             }
 
-            long amountPaise;
-            if (payload.get("amountPaise") != null) {
-                amountPaise = ((Number) payload.get("amountPaise")).longValue();
-            } else if (payload.get("amount") != null) {
-                double rawAmt = ((Number) payload.get("amount")).doubleValue();
-                // Support callers passing paise (>= 100 integer) or INR rupees
-                amountPaise = payload.containsKey("isRupees") && Boolean.TRUE.equals(payload.get("isRupees"))
-                        ? Math.round(rawAmt * 100)
-                        : Math.round(rawAmt);
-            } else {
-                return ResponseEntity.badRequest().body(Map.of("error", "Amount is required"));
-            }
-
+            long amountPaise = extractAmountPaise(payload);
             if (amountPaise < 100) {
                 return ResponseEntity.badRequest()
                         .body(Map.of("error", "Minimum amount is 100 paise (₹1.00)"));
             }
 
-            String currency = payload.get("currency") != null ? payload.get("currency").toString() : "INR";
-            String receipt = payload.get("receipt") != null
-                    ? payload.get("receipt").toString()
-                    : "rcpt_" + System.currentTimeMillis();
+            String currency = payload.get("currency") != null && !payload.get("currency").toString().isBlank()
+                    ? payload.get("currency").toString().trim()
+                    : "INR";
 
-            RazorpayClient client = new RazorpayClient(keyId, keySecret);
+            String receipt = payload.get("receipt") != null && !payload.get("receipt").toString().isBlank()
+                    ? payload.get("receipt").toString().trim()
+                    : "rcpt_" + System.currentTimeMillis();
+            if (receipt.length() > 40) {
+                receipt = receipt.substring(0, 40);
+            }
+
+            RazorpayClient client = new RazorpayClient(cleanKeyId, cleanKeySecret);
             JSONObject orderRequest = new JSONObject();
             orderRequest.put("amount", amountPaise);
             orderRequest.put("currency", currency);
@@ -71,9 +68,12 @@ public class RazorpayPaymentController {
                     "amount", order.get("amount"),
                     "amountPaise", order.get("amount"),
                     "currency", order.get("currency"),
-                    "keyId", keyId
+                    "keyId", cleanKeyId
             ));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(Map.of("error", ex.getMessage()));
         } catch (RazorpayException ex) {
+            ex.printStackTrace();
             String msg = ex.getMessage() != null ? ex.getMessage().toLowerCase() : "";
             if (msg.contains("authentication") || msg.contains("unauthorized") || msg.contains("key")) {
                 return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
@@ -82,6 +82,7 @@ public class RazorpayPaymentController {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                     .body(Map.of("error", "Failed to create Razorpay order: " + ex.getMessage()));
         } catch (Exception ex) {
+            ex.printStackTrace();
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                     .body(Map.of("error", "Server error while creating order"));
         }
@@ -91,15 +92,21 @@ public class RazorpayPaymentController {
     public ResponseEntity<?> verifyPayment(@RequestBody Map<String, Object> body) {
         String orderId = str(body.get("razorpay_order_id"));
         String paymentId = str(body.get("razorpay_payment_id"));
-        String signature = str(body.get("razorpay_signature"));
+        String signature = str(body.get("razorpay_signature")).toLowerCase();
 
         if (orderId.isEmpty() || paymentId.isEmpty() || signature.isEmpty()) {
             return ResponseEntity.badRequest()
                     .body(Map.of("verified", false, "error", "Missing razorpay_order_id, razorpay_payment_id, or razorpay_signature"));
         }
 
+        String cleanKeySecret = keySecret == null ? "" : keySecret.trim();
+        if (cleanKeySecret.isEmpty()) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("verified", false, "error", "Razorpay secret not configured on server"));
+        }
+
         try {
-            String expectedSignature = hmacSha256(orderId + "|" + paymentId, keySecret);
+            String expectedSignature = hmacSha256(orderId + "|" + paymentId, cleanKeySecret);
             if (!constantTimeEquals(expectedSignature, signature)) {
                 return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                         .body(Map.of("verified", false, "error", "Payment signature mismatch"));
@@ -112,8 +119,46 @@ public class RazorpayPaymentController {
                     "transactionId", paymentId
             ));
         } catch (Exception ex) {
+            ex.printStackTrace();
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                     .body(Map.of("verified", false, "error", "Signature verification error"));
+        }
+    }
+
+    private long extractAmountPaise(Map<String, Object> payload) {
+        if (payload == null) {
+            throw new IllegalArgumentException("Request body is required");
+        }
+        if (payload.get("amountPaise") != null) {
+            return parseLongNumber(payload.get("amountPaise"), "amountPaise");
+        }
+        if (payload.get("amount") != null) {
+            double rawAmt = parseDoubleNumber(payload.get("amount"), "amount");
+            boolean isRupees = payload.containsKey("isRupees") && Boolean.TRUE.equals(payload.get("isRupees"));
+            return isRupees ? Math.round(rawAmt * 100) : Math.round(rawAmt);
+        }
+        throw new IllegalArgumentException("Amount is required");
+    }
+
+    private long parseLongNumber(Object val, String fieldName) {
+        if (val instanceof Number) {
+            return ((Number) val).longValue();
+        }
+        try {
+            return Math.round(Double.parseDouble(val.toString().trim()));
+        } catch (Exception e) {
+            throw new IllegalArgumentException("Invalid " + fieldName);
+        }
+    }
+
+    private double parseDoubleNumber(Object val, String fieldName) {
+        if (val instanceof Number) {
+            return ((Number) val).doubleValue();
+        }
+        try {
+            return Double.parseDouble(val.toString().trim());
+        } catch (Exception e) {
+            throw new IllegalArgumentException("Invalid " + fieldName);
         }
     }
 
