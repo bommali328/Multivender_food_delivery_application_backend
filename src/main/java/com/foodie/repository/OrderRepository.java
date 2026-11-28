@@ -33,7 +33,14 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
 
     // 2. ఒక కస్టమర్ నిర్దిష్టమైన ప్రొమో కోడ్‌ని ఇదివరకే వాడేశారా లేదా అని చెక్ చేయడానికి (One-time use validation)
     boolean existsByCustomerMobileAndPromoCode(String customerMobile, String promoCode);
-    
-    
-    
+
+    // ==========================================
+    // 🧾 NEW METHODS FOR STATIC QR + UTR VERIFICATION
+    // ==========================================
+
+    // డూప్లికేట్ UTR నంబర్ వాడకుండా చెక్ చేయడానికి
+    boolean existsByUtrNumber(String utrNumber);
+
+    // Admin డాష్‌బోర్డ్‌లో వెరిఫికేషన్ కోసం పెండింగ్ ఉన్న ఆర్డర్స్ లేటెస్ట్ టాప్‌లో వచ్చేలా
+    List<Order> findByPaymentStatusOrderByUtrSubmittedAtDesc(String paymentStatus);
 }

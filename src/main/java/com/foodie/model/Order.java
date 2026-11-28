@@ -1,7 +1,7 @@
 package com.foodie.model;
 
-import java.time.LocalDateTime;
 import jakarta.persistence.*;
+import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "orders")
@@ -14,88 +14,104 @@ public class Order {
     private String orderId;
     private Long shopId;
     private String shopName;
-    private String customerName; 
-    private String customerMobile;
-    
-    @Column(columnDefinition = "TEXT")
-    private String deliveryAddress; 
     private Long customerId;
-    
+    private String customerName;
+    private String customerMobile;
+
+    @Column(columnDefinition = "TEXT")
+    private String deliveryAddress;
+
     private double shopLat;
     private double shopLng;
     private double customerLat;
     private double customerLng;
-    
+
     private LocalDateTime orderTime = LocalDateTime.now();
 
     @Column(columnDefinition = "TEXT")
     private String items;
+
     private double totalAmount;
-    private double deliveryFee; 
-    private String status; // Pending, Preparing, Out for Delivery, Delivered
+    private double deliveryFee;
+    private String status; // Pending, CONFIRMED, Preparing, Out for Delivery, Delivered
     private String paymentMethod;
     private String deliveryOtp;
-    
     private String transactionId;
-    
+
+    @Column(name = "payment_status")
+    private String paymentStatus; // PENDING, PENDING_VERIFICATION, PAID, REJECTED
+
+    @Column(name = "utr_number", unique = true)
+    private String utrNumber;
+
+    @Column(name = "utr_submitted_at")
+    private LocalDateTime utrSubmittedAt;
+
     private String imageUrl;
-    
-    public void setTransactionId(String transactionId) {
-		this.transactionId = transactionId;
-	}
 
-	public void setImageUrl(String imageUrl) {
-		this.imageUrl = imageUrl;
-	}
-
-	@Column(name = "promo_code")
+    @Column(name = "promo_code")
     private String promoCode;
 
-    public String getPromoCode() {
-        return promoCode;
-    }
-
-    public void setPromoCode(String promoCode) {
-        this.promoCode = promoCode;
-    }
-
-    // ⭐ డెలివరీ పార్టనర్ అసైన్మెంట్ కోసం కొత్తగా యాడ్ చేసిన ఫీల్డ్
     private Long deliveryPartnerId;
 
     // --- Getters and Setters ---
-    
-    private String getTransactionId;
-    
-    public LocalDateTime getOrderTime() {
-        return orderTime;
+
+    public Long getId() {
+        return id;
     }
 
-    public void setOrderTime(LocalDateTime orderTime) {
-        this.orderTime = orderTime;
-    }
-    
-    public Long getId() { return id; }
-    public void setId(Long id) { this.id = id; }
-
-    public String getOrderId() { return orderId; }
-    public void setOrderId(String orderId) { this.orderId = orderId; }
-
-    public Long getShopId() { return shopId; }
-    public void setShopId(Long shopId) { this.shopId = shopId; }
-
-    public String getShopName() { return shopName; }
-    public void setShopName(String shopName) { this.shopName = shopName; }
-
-    public String getCustomerName() { return customerName; }
-    public void setCustomerName(String customerName) { this.customerName = customerName; }
-
-    public String getCustomerMobile() { return customerMobile; }
-    
-    public void setCustomerMobile(String customerMobile) { 
-        this.customerMobile = customerMobile; 
+    public void setId(Long id) {
+        this.id = id;
     }
 
-    // 👇 యాప్ నుండి 'mobile' లేదా 'phone' అని వస్తే దాన్ని ఆటోమేటిక్‌గా హ్యాండ్ చేయడానికి ఇవి సహాయపడతాయి
+    public String getOrderId() {
+        return orderId;
+    }
+
+    public void setOrderId(String orderId) {
+        this.orderId = orderId;
+    }
+
+    public Long getShopId() {
+        return shopId;
+    }
+
+    public void setShopId(Long shopId) {
+        this.shopId = shopId;
+    }
+
+    public String getShopName() {
+        return shopName;
+    }
+
+    public void setShopName(String shopName) {
+        this.shopName = shopName;
+    }
+
+    public Long getCustomerId() {
+        return customerId;
+    }
+
+    public void setCustomerId(Long customerId) {
+        this.customerId = customerId;
+    }
+
+    public String getCustomerName() {
+        return customerName;
+    }
+
+    public void setCustomerName(String customerName) {
+        this.customerName = customerName;
+    }
+
+    public String getCustomerMobile() {
+        return customerMobile;
+    }
+
+    public void setCustomerMobile(String customerMobile) {
+        this.customerMobile = customerMobile;
+    }
+
     public void setMobile(String mobile) {
         if (this.customerMobile == null || this.customerMobile.isEmpty()) {
             this.customerMobile = mobile;
@@ -108,61 +124,158 @@ public class Order {
         }
     }
 
-    public String getDeliveryAddress() { return deliveryAddress; }
-    public void setDeliveryAddress(String deliveryAddress) { this.deliveryAddress = deliveryAddress; }
+    public String getDeliveryAddress() {
+        return deliveryAddress;
+    }
 
-    public double getShopLat() { return shopLat; }
-    public void setShopLat(double shopLat) { this.shopLat = shopLat; }
+    public void setDeliveryAddress(String deliveryAddress) {
+        this.deliveryAddress = deliveryAddress;
+    }
 
-    public double getShopLng() { return shopLng; }
-    public void setShopLng(double shopLng) { this.shopLng = shopLng; }
+    public double getShopLat() {
+        return shopLat;
+    }
 
-    public double getCustomerLat() { return customerLat; }
-    public void setCustomerLat(double customerLat) { this.customerLat = customerLat; }
+    public void setShopLat(double shopLat) {
+        this.shopLat = shopLat;
+    }
 
-    public double getCustomerLng() { return customerLng; }
-    public void setCustomerLng(double customerLng) { this.customerLng = customerLng; }
+    public double getShopLng() {
+        return shopLng;
+    }
 
-    public String getItems() { return items; }
-    public void setItems(String items) { this.items = items; }
+    public void setShopLng(double shopLng) {
+        this.shopLng = shopLng;
+    }
 
-    public double getTotalAmount() { return totalAmount; }
-    public void setTotalAmount(double totalAmount) { this.totalAmount = totalAmount; }
+    public double getCustomerLat() {
+        return customerLat;
+    }
 
-    public double getDeliveryFee() { return deliveryFee; }
-    public void setDeliveryFee(double deliveryFee) { this.deliveryFee = deliveryFee; }
+    public void setCustomerLat(double customerLat) {
+        this.customerLat = customerLat;
+    }
 
-    public String getStatus() { return status; }
-    public void setStatus(String status) { this.status = status; }
+    public double getCustomerLng() {
+        return customerLng;
+    }
 
-    public String getPaymentMethod() { return paymentMethod; }
-    public void setPaymentMethod(String paymentMethod) { this.paymentMethod = paymentMethod; }
+    public void setCustomerLng(double customerLng) {
+        this.customerLng = customerLng;
+    }
 
-    public String getDeliveryOtp() { return deliveryOtp; }
-    public void setDeliveryOtp(String deliveryOtp) { this.deliveryOtp = deliveryOtp; }
+    public LocalDateTime getOrderTime() {
+        return orderTime;
+    }
 
-    public Long getDeliveryPartnerId() { return deliveryPartnerId; }
-    public void setDeliveryPartnerId(Long deliveryPartnerId) { this.deliveryPartnerId = deliveryPartnerId; }
-    
-    public Long getCustomerId() { return customerId; }
-    public void setCustomerId(Long customerId) { this.customerId = customerId; }
+    public void setOrderTime(LocalDateTime orderTime) {
+        this.orderTime = orderTime;
+    }
 
-	public String getGetTransactionId() {
-		return getTransactionId;
-	}
+    public String getItems() {
+        return items;
+    }
 
-	public void setGetTransactionId(String getTransactionId) {
-		this.getTransactionId = getTransactionId;
-	}
+    public void setItems(String items) {
+        this.items = items;
+    }
 
-	public String getTransactionId() {
-	    if (this.transactionId != null && !this.transactionId.trim().isEmpty()) {
-	        return this.transactionId;
-	    }
-	    return "ORD_TXN_" + (this.id != null ? this.id : System.currentTimeMillis() % 1000000);
-	}
+    public double getTotalAmount() {
+        return totalAmount;
+    }
 
-	public String getImageUrl() {
-		return imageUrl;
-	}
+    public void setTotalAmount(double totalAmount) {
+        this.totalAmount = totalAmount;
+    }
+
+    public double getDeliveryFee() {
+        return deliveryFee;
+    }
+
+    public void setDeliveryFee(double deliveryFee) {
+        this.deliveryFee = deliveryFee;
+    }
+
+    public String getStatus() {
+        return status;
+    }
+
+    public void setStatus(String status) {
+        this.status = status;
+    }
+
+    public String getPaymentMethod() {
+        return paymentMethod;
+    }
+
+    public void setPaymentMethod(String paymentMethod) {
+        this.paymentMethod = paymentMethod;
+    }
+
+    public String getDeliveryOtp() {
+        return deliveryOtp;
+    }
+
+    public void setDeliveryOtp(String deliveryOtp) {
+        this.deliveryOtp = deliveryOtp;
+    }
+
+    public String getTransactionId() {
+        if (this.transactionId != null && !this.transactionId.trim().isEmpty()) {
+            return this.transactionId;
+        }
+        return "ORD_TXN_" + (this.id != null ? this.id : System.currentTimeMillis() % 1000000);
+    }
+
+    public void setTransactionId(String transactionId) {
+        this.transactionId = transactionId;
+    }
+
+    public String getPaymentStatus() {
+        return paymentStatus;
+    }
+
+    public void setPaymentStatus(String paymentStatus) {
+        this.paymentStatus = paymentStatus;
+    }
+
+    public String getUtrNumber() {
+        return utrNumber;
+    }
+
+    public void setUtrNumber(String utrNumber) {
+        this.utrNumber = utrNumber;
+    }
+
+    public LocalDateTime getUtrSubmittedAt() {
+        return utrSubmittedAt;
+    }
+
+    public void setUtrSubmittedAt(LocalDateTime utrSubmittedAt) {
+        this.utrSubmittedAt = utrSubmittedAt;
+    }
+
+    public String getImageUrl() {
+        return imageUrl;
+    }
+
+    public void setImageUrl(String imageUrl) {
+        this.imageUrl = imageUrl;
+    }
+
+    public String getPromoCode() {
+        return promoCode;
+    }
+
+    public void setPromoCode(String promoCode) {
+        this.promoCode = promoCode;
+    }
+
+    public Long getDeliveryPartnerId() {
+        return deliveryPartnerId;
+    }
+
+    public void setDeliveryPartnerId(Long deliveryPartnerId) {
+        this.deliveryPartnerId = deliveryPartnerId;
+    }
 }
