@@ -187,10 +187,28 @@ public class OrderController {
 						savedOrder.getId()
 				);
 			}
+
+			// ========================================================
+			// 🏪 షాప్ ఓనర్‌కి వాట్సాప్ ఆటోమేటిక్ ఆర్డర్ అలర్ట్ పంపడం
+			// ========================================================
+			com.foodie.model.Shop targetShop = shopRepository.findById(savedOrder.getShopId()).orElse(null);
+			if (targetShop != null && targetShop.getMobile() != null && !targetShop.getMobile().isBlank()) {
+				String digitsOnly = targetShop.getMobile().replaceAll("\\D", "");
+				String formattedShopPhone = digitsOnly.length() == 10 ? "91" + digitsOnly : digitsOnly;
+
+				whatsAppNotificationService.sendOrderConfirmationToWhatsApp(
+						formattedShopPhone,
+						savedOrder.getId(),
+						savedOrder.getShopName(),
+						savedOrder.getItems(),
+						savedOrder.getDeliveryAddress(),
+						savedOrder.getTotalAmount(),
+						savedOrder.getTransactionId()
+				);
+			}
 		} catch (Exception e) {
 			System.err.println("WhatsApp background trigger warning: " + e.getMessage());
 		}
-
 		// ========================================================
 		// 🚀 SMART 1-BY-1 DELIVERY PARTNER ASSIGNMENT
 		// ========================================================
