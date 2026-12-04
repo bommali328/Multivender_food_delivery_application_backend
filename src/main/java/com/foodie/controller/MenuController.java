@@ -24,7 +24,54 @@ public class MenuController {
 		List<MenuItem> items = menuRepository.findAll();
 		return ResponseEntity.ok(items);
 	}
+	
+	// ⭐ కేటగిరీ / ఐటెమ్స్ కోసం ఫాస్ట్ ఫస్ట్-బ్యాచ్ + బ్యాక్‌గ్రౌండ్ పేజింగ్ ఎండ్‌పాయింట్
+	@GetMapping("/fast")
+	public ResponseEntity<?>getMenuItemsFast(
+			@RequestParam(required = false) String category,
+			@RequestParam(required = false) Long shopId,
+			@RequestParam(defaultValue = "0") int page,
+			@RequestParam(defaultValue = "12") int size) {
 
+		int safePage = Math.max(0, page);
+		int safeSize = Math.min(Math.max(1, size), 60);
+
+		List<MenuItem> allItems = (shopId != null)
+				? menuRepository.findByShopId(shopId)
+				: menuRepository.findAll();
+
+		List<MenuItem> filtered = new java.util.ArrayList<>();
+		for (MenuItem item : allItems) {
+			if (category == null || category.isBlank() || category.equalsIgnoreCase("ALL")) {
+				filtered.add(item);
+			} else if (item.getCategory() != null && item.getCategory().equalsIgnoreCase(category.trim())) {
+				filtered.add(item);
+			}
+		}
+
+		int fromIndex = safePage * safeSize;
+		if (fromIndex >= filtered.size()) {
+			java.util.Map<String, Object> emptyBody = new java.util.LinkedHashMap<>();
+			emptyBody.put("items", java.util.List.of());
+			emptyBody.put("page", safePage);
+			emptyBody.put("size", safeSize);
+			emptyBody.put("total", filtered.size());
+			emptyBody.put("hasMore", false);
+			return ResponseEntity.ok(emptyBody);
+		}
+
+		int toIndex = Math.min(fromIndex + safeSize, filtered.size());
+		List<MenuItem> pageItems = filtered.subList(fromIndex, toIndex);
+		boolean hasMore = toIndex < filtered.size();
+
+		java.util.Map<String, Object> body = new java.util.LinkedHashMap<>();
+		body.put("items", pageItems);
+		body.put("page", safePage);
+		body.put("size", safeSize);
+		body.put("total", filtered.size());
+		body.put("hasMore", hasMore);
+		return ResponseEntity.ok(body);
+	}
 	// ⭐ నిర్దిష్టమైన షాప్‌కి కొత్త ఐటమ్ యాడ్ చేసే ఎండ్‌పాయింట్
 	@PostMapping("/add/{shopId}")
 	public ResponseEntity<?> addMenuItem(@PathVariable Long shopId, @RequestBody MenuItem item) {

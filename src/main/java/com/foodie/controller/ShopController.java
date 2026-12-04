@@ -67,11 +67,57 @@ public class ShopController {
 	}
 
 	// 2. అన్ని షాప్స్‌ను కస్టమర్ యాప్‌కి పంపడానికి (సర్వీస్ ద్వారా కాల్ చేయబడుతుంది)
-	@GetMapping(value = "/all", produces = MediaType.APPLICATION_JSON_VALUE)
-	public ResponseEntity<List<Shop>> getAllShops() {
-	    List<Shop> shops = shopService.getAllShops();
-	    return ResponseEntity.ok(shops);
-	}
+	// 2. అన్ని షాప్స్‌ను (లేదా page/size ఇస్తే ఫాస్ట్ బ్యాచ్‌ను) కస్టమర్ యాప్‌కి పంపడానికి
+		@GetMapping(value = "/all", produces = MediaType.APPLICATION_JSON_VALUE)
+		public ResponseEntity<?> getAllShops(
+				@RequestParam(required = false) String category,
+				@RequestParam(required = false) Integer page,
+				@RequestParam(required = false) Integer size) {
+
+			List<Shop> shops = shopService.getAllShops();
+
+			if (category != null && !category.isBlank() && !category.equalsIgnoreCase("ALL")) {
+				String targetCategory = category.trim();
+				List<Shop> filtered = new ArrayList<>();
+				for (Shop s : shops) {
+					if (s.getCategory() != null && s.getCategory().equalsIgnoreCase(targetCategory)) {
+						filtered.add(s);
+					}
+				}
+				shops = filtered;
+			}
+
+			// page మరియు size పంపకపోతే మునుపటిలాగే పూర్తి List<Shop> రిటర్న్ అవుతుంది
+			if (page == null && size == null) {
+				return ResponseEntity.ok(shops);
+			}
+
+			int safePage = Math.max(0, page != null ? page : 0);
+			int safeSize = Math.min(Math.max(1, size != null ? size : 8), 50);
+
+			int fromIndex = safePage * safeSize;
+			if (fromIndex >= shops.size()) {
+				return ResponseEntity.ok(Map.of(
+						"shops", List.of(),
+						"page", safePage,
+						"size", safeSize,
+						"total", shops.size(),
+						"hasMore", false
+				));
+			}
+
+			int toIndex = Math.min(fromIndex + safeSize, shops.size());
+			List<Shop> pageShops = shops.subList(fromIndex, toIndex);
+			boolean hasMore = toIndex < shops.size();
+
+			return ResponseEntity.ok(Map.of(
+					"shops", pageShops,
+					"page", safePage,
+					"size", safeSize,
+					"total", shops.size(),
+					"hasMore", hasMore
+			));
+		}
 
 	// 3. షాప్ ఐడీ ద్వారా ప్రొఫైల్ వివరాలు పొందడానికి
 	@GetMapping("/{id}")
