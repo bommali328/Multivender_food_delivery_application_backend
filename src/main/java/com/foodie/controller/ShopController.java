@@ -138,6 +138,15 @@ public class ShopController {
 		}
 		return ResponseEntity.status(404).body("Shop not found");
 	}
+	
+	// 2b. ఫాస్ట్ ఫస్ట్-బ్యాచ్ షాప్స్ కోసం (/api/shop/fast)
+    @GetMapping(value = "/fast", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<?> getFastShops(
+            @RequestParam(required = false) String category,
+            @RequestParam(required = false, defaultValue = "0") Integer page,
+            @RequestParam(required = false, defaultValue = "8") Integer size) {
+        return getAllShops(category, page, size);
+    }
 
 	// 5. షాప్ ప్రొఫైల్ ఎడిట్ / అప్‌డేట్ చేయడానికి
 	@PutMapping("/profile/{id}")
