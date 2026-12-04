@@ -4,6 +4,7 @@ import com.foodie.model.UserWallet;
 import com.foodie.repository.WalletRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.Optional;
@@ -25,7 +26,7 @@ public class WalletService {
         return clean;
     }
 
-    // చెల్లుబాటు అయ్యే 10-అంకెల మొబైల్ నంబర్‌తో వాలెట్ తెచ్చుకోవడం (లేకపోతే కొత్తది క్రియేట్ చేయడం)
+    @Transactional
     public UserWallet getWalletByMobile(String mobile) {
         String cleanMobile = validateAndNormalizeMobile(mobile);
 
@@ -34,6 +35,9 @@ public class WalletService {
             UserWallet existing = optionalWallet.get();
             if (existing.getTransactions() == null) {
                 existing.setTransactions(new ArrayList<>());
+            } else {
+                // Lazy collection ను transaction లోపలే initialize చేయడం
+                existing.setTransactions(new ArrayList<>(existing.getTransactions()));
             }
             return existing;
         }
@@ -45,12 +49,13 @@ public class WalletService {
         return walletRepository.save(newWallet);
     }
 
-    // వాలెట్ బ్యాలెన్స్ మరియు ట్రాన్సాక్షన్ అప్‌డేట్ చేయడం
+    @Transactional
     public UserWallet updateWallet(String mobile, double amount, String transactionDetail) {
         UserWallet wallet = getWalletByMobile(mobile);
 
-        // బ్యాలెన్స్ అప్‌డేట్
-        wallet.setWalletBalance(wallet.getWalletBalance() + amount);
+        double currentBalance = wallet.getWalletBalance();
+        double nextBalance = Math.max(0.0, currentBalance + amount);
+        wallet.setWalletBalance(nextBalance);
 
         if (wallet.getTransactions() == null) {
             wallet.setTransactions(new ArrayList<>());
@@ -60,6 +65,10 @@ public class WalletService {
             wallet.getTransactions().add(transactionDetail.trim());
         }
 
-        return walletRepository.save(wallet);
+        UserWallet saved = walletRepository.save(wallet);
+        if (saved.getTransactions() != null) {
+            saved.setTransactions(new ArrayList<>(saved.getTransactions()));
+        }
+        return saved;
     }
 }
