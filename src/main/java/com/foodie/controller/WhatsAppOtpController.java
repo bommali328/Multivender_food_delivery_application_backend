@@ -1,9 +1,8 @@
 package com.foodie.controller;
 
-import com.foodie.service.OtpService;
 import com.foodie.model.User;
 import com.foodie.repository.UserRepository;
-import org.springframework.beans.factory.annotation.Autowired;
+import com.foodie.service.OtpService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -14,11 +13,13 @@ import java.util.Map;
 @CrossOrigin(origins = "*")
 public class WhatsAppOtpController {
 
-    @Autowired
-    private OtpService otpService;
+    private final OtpService otpService;
+    private final UserRepository userRepository;
 
-    @Autowired
-    private UserRepository userRepository;
+    public WhatsAppOtpController(OtpService otpService, UserRepository userRepository) {
+        this.otpService = otpService;
+        this.userRepository = userRepository;
+    }
 
     // 1. WhatsApp OTP పంపడానికి API
     @PostMapping("/send-whatsapp-otp")
@@ -28,8 +29,16 @@ public class WhatsAppOtpController {
             return ResponseEntity.badRequest().body(Map.of("error", "Mobile number is required"));
         }
 
-        otpService.generateAndSaveOtp(mobile);
-        return ResponseEntity.ok(Map.of("status", "SUCCESS", "message", "OTP sent to WhatsApp successfully!"));
+        String normalizedMobile = normalizeTenDigitPhone(mobile);
+        if (normalizedMobile.length() != 10) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Enter a valid 10-digit mobile number"));
+        }
+
+        otpService.generateAndSaveOtp(normalizedMobile);
+        return ResponseEntity.ok(Map.of(
+                "status", "SUCCESS",
+                "message", "OTP sent to WhatsApp successfully!"
+        ));
     }
 
     // 2. OTP వెరిఫై చేసి లాగిన్ అవ్వడానికి API
@@ -38,25 +47,38 @@ public class WhatsAppOtpController {
         String mobile = payload.get("mobile");
         String enteredOtp = payload.get("otp");
 
-        if (mobile == null || enteredOtp == null) {
+        if (mobile == null || enteredOtp == null || enteredOtp.trim().isEmpty()) {
             return ResponseEntity.badRequest().body(Map.of("error", "Mobile and OTP are required"));
         }
 
-        boolean isValid = otpService.verifyOtp(mobile, enteredOtp);
-        if (isValid) {
-            User user = userRepository.findFirstByMobile(mobile);
-            if (user == null) {
-                // నంబర్ లేకపోతే ఆటోమేటిక్‌గా రిజిస్టర్ చేయవచ్చు లేదా ఎర్రర్ ఇవచ్చు
-                user = new User();
-                user.setMobile(mobile);
-                user.setName("Foodie Customer");
-                user.setRole("Customer");
-                user.setActive(true);
-                userRepository.save(user);
-            }
-            return ResponseEntity.ok(Map.of("status", "SUCCESS", "message", "Login successful", "data", user));
-        } else {
+        String normalizedMobile = normalizeTenDigitPhone(mobile);
+        boolean isValid = otpService.verifyOtp(normalizedMobile, enteredOtp.trim());
+        if (!isValid) {
             return ResponseEntity.status(400).body(Map.of("error", "Invalid or expired OTP!"));
         }
+
+        User user = userRepository.findFirstByMobile(normalizedMobile);
+        if (user == null) {
+            user = new User();
+            user.setMobile(normalizedMobile);
+            user.setName("Foodie Customer");
+            user.setRole("Customer");
+            user.setActive(true);
+            user = userRepository.save(user);
+        }
+
+        return ResponseEntity.ok(Map.of(
+                "status", "SUCCESS",
+                "message", "Login successful",
+                "data", user
+        ));
+    }
+
+    private String normalizeTenDigitPhone(String mobile) {
+        String digits = mobile.replaceAll("[^0-9]", "");
+        if (digits.length() == 12 && digits.startsWith("91")) {
+            return digits.substring(2);
+        }
+        return digits;
     }
 }

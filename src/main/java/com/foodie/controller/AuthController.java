@@ -89,12 +89,28 @@ public class AuthController {
 	                return ResponseEntity.badRequest().body(Map.of("error", "Customer name is mandatory"));
 	            }
 
+	            String cleanMobile = mobile.trim();
+	            String digitsOnly = cleanMobile.replaceAll("\\D", "");
+	            String generatedReferralCode = "FOOD" + (digitsOnly.length() >= 5
+	                    ? digitsOnly.substring(digitsOnly.length() - 5)
+	                    : String.format("%05d", new Random().nextInt(100000)));
+
 	            User newUser = new User();
 	            newUser.setName(customerName.trim());
-	            newUser.setMobile(mobile);
+	            newUser.setMobile(cleanMobile);
 	            newUser.setPassword(request.getPassword());
 	            newUser.setRole("Customer");
 	            newUser.setActive(true);
+	            newUser.setReferralCode(generatedReferralCode);
+
+	            String refCodeInput = request.getReferredByCode();
+	            if (refCodeInput != null && !refCodeInput.trim().isEmpty()) {
+	                String cleanRefCode = refCodeInput.trim().toUpperCase();
+	                User referrer = userRepository.findByReferralCode(cleanRefCode);
+	                if (referrer != null && !cleanMobile.equals(referrer.getMobile())) {
+	                    newUser.setReferredByCode(cleanRefCode);
+	                }
+	            }
 
 	            User saved = userRepository.save(newUser);
 	            return ResponseEntity.ok(Map.of("status", "SUCCESS", "message", "Customer registered successfully", "data", saved));
@@ -130,7 +146,8 @@ public class AuthController {
 	        return ResponseEntity.status(500).body(Map.of("error", "Server error: " + e.getMessage()));
 	    }
 	}
-	// 2. పాస్‌వర్డ్ లాగిన్ ఏపీఐ[cite: 5]
+
+
 	@PostMapping("/login")
 	public ResponseEntity<?> loginWithPassword(@RequestBody AuthRequest request) {
 		try {
@@ -471,17 +488,15 @@ class AuthRequest {
 	private String otp;
 	private String role;
 	private String fullName;
+	private String name;
 	private String vehicleType;
 	private String bikeNumber;
 	private String password;
-	private String newPassword; 
-	private String category; 
+	private String newPassword;
+	private String category;
+	private String referredByCode;
 
 	public String getMobile() { return mobile; }
-	public String getName() {
-		// TODO Auto-generated method stub
-		return null;
-	}
 	public void setMobile(String mobile) { this.mobile = mobile; }
 
 	public String getOtp() { return otp; }
@@ -493,6 +508,9 @@ class AuthRequest {
 	public String getFullName() { return fullName; }
 	public void setFullName(String fullName) { this.fullName = fullName; }
 
+	public String getName() { return name; }
+	public void setName(String name) { this.name = name; }
+
 	public String getVehicleType() { return vehicleType; }
 	public void setVehicleType(String vehicleType) { this.vehicleType = vehicleType; }
 
@@ -502,13 +520,16 @@ class AuthRequest {
 	public String getPassword() { return password; }
 	public void setPassword(String password) { this.password = password; }
 
-	public String getNewPassword() { 
-		return newPassword != null ? newPassword : password; 
+	public String getNewPassword() {
+		return newPassword != null ? newPassword : password;
 	}
 	public void setNewPassword(String newPassword) { this.newPassword = newPassword; }
 
 	public String getCategory() { return category; }
 	public void setCategory(String category) { this.category = category; }
+
+	public String getReferredByCode() { return referredByCode; }
+	public void setReferredByCode(String referredByCode) { this.referredByCode = referredByCode; }
 }
 
 class OtpResponse {

@@ -1,105 +1,159 @@
 package com.foodie.service;
 
-import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpEntity; 
+import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
-import org.springframework.http.client.SimpleClientHttpRequestFactory; // 👈 టైమ్‌అవుట్ కోసం
-import org.springframework.scheduling.annotation.Async; // 👈 Async కోసం ఇది అవసరం
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
 
 @Service
+@SuppressWarnings({"rawtypes", "unchecked"})
 public class WhatsAppNotificationService {
 
-    @Value("${whatsapp.api.url}")
-    private String whatsappApiUrl;
+    private static final Logger log = LoggerFactory.getLogger(WhatsAppNotificationService.class);
 
-    // ⏱️ 2 సెకన్ల టైమ్‌అవుట్‌తో RestTemplate క్రియేట్ చేయడం
     private final RestTemplate restTemplate;
+    private final boolean enabled;
+    private final String baseUrl;
+    private final String apiVersion;
+    private final String phoneNumberId;
+    private final String accessToken;
 
-    public WhatsAppNotificationService() {
+    public WhatsAppNotificationService(
+            @Value("${whatsapp.enabled:false}") boolean enabled,
+            @Value("${whatsapp.api.base-url:https://graph.facebook.com}") String baseUrl,
+            @Value("${whatsapp.api.version:v26.0}") String apiVersion,
+            @Value("${whatsapp.api.phone-number-id:1445468781990981}") String phoneNumberId,
+            @Value("${whatsapp.api.access-token:}") String accessToken) {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(2000); // 2 seconds
-        factory.setReadTimeout(2000);    // 2 seconds
+        factory.setConnectTimeout(3000);
+        factory.setReadTimeout(3000);
         this.restTemplate = new RestTemplate(factory);
+        this.enabled = enabled;
+        this.baseUrl = baseUrl;
+        this.apiVersion = apiVersion;
+        this.phoneNumberId = phoneNumberId;
+        this.accessToken = accessToken;
     }
 
-    // 1. ఆర్డర్ కన్ఫర్మ్ అయినప్పుడు పూర్తి వివరాలతో మొదటి మెసేజ్ పంపడం
-    public void sendOrderConfirmationToWhatsApp(String customerMobile, Long orderId, String shopName, String items, String deliveryAddress, double amount, String transactionId) {
+    public void sendOrderConfirmationToWhatsApp(
+            String customerMobile,
+            Long orderId,
+            String shopName,
+            String items,
+            String deliveryAddress,
+            double amount,
+            String transactionId) {
         try {
-            String message = "🎉 *Order Placed Successfully!*\n\n" +
-                             "🆔 Order ID: #" + orderId + "\n" +
-                             "🏪 Shop Name: " + (shopName != null ? shopName : "Partner Shop") + "\n" +
-                             "🍔 Food Item: " + items + "\n" +
-                             "📍 Delivery Address: " + (deliveryAddress != null ? deliveryAddress : "Ichapuram") + "\n" +
-                             "⏱️ Estimated Time: ~20 Mins\n" +
-                             "💳 Transaction Id: " + (transactionId != null ? transactionId : "N/A") + "\n" +
-                             "💵 Total Amount: ₹" + amount + "\n\n" +
-                             "Thank You! 🙏\n" +
-                             "- Team Foodiee";
-            
-            triggerWhatsAppMessage(customerMobile, message);
+            List params = List.of(
+                    textParam(String.valueOf(orderId)),
+                    textParam(shopName != null ? shopName : "Partner Shop"),
+                    textParam(items != null ? items : "Food Items"),
+                    textParam(deliveryAddress != null ? deliveryAddress : "Ichapuram"),
+                    textParam(String.format("%.2f", amount)),
+                    textParam(transactionId != null ? transactionId : "N/A")
+            );
+            triggerTemplateMessage(customerMobile, "foodiee_order_confirmed", "en_US", params);
         } catch (Exception e) {
-            e.printStackTrace();
+            log.error("Failed to queue WhatsApp order confirmation for orderId={}", orderId, e);
         }
     }
 
-    // 2. డెలివరీ OTP కోసం ప్రత్యేకంగా రెండవ మెసేజ్ పంపడం
     public void sendOtpToWhatsApp(String customerMobile, String otp, Long orderId) {
         try {
-            String message = "🔑 *Secure Delivery OTP: " + otp + "*\n\n" +
-                             "ఈ OTP ని ఫుడ్ డెలివరీ అయిన తర్వాత డెలివరీ బాయ్‌కి చెప్పండి. Thank you for ordering with Foodiee!";
-            
-            triggerWhatsAppMessage(customerMobile, message);
+            List params = List.of(
+                    textParam(otp),
+                    textParam(String.valueOf(orderId))
+            );
+            triggerTemplateMessage(customerMobile, "foodiee_delivery_otp", "en_US", params);
         } catch (Exception e) {
-            e.printStackTrace();
-        }
-    }
-    
-    // 3. అడ్మిన్ లాగిన్ కోసం WhatsApp OTP పంపే మెథడ్
-    public void sendAdminOtpToWhatsApp(String adminMobile, String otp) {
-        try {
-            String message = "🔐 *Foodiee Secure Admin Portal*\n\n" +
-                             "మీ అడ్మిన్ లాగిన్ వన్-టైమ్ పిన్ (OTP): *" + otp + "*\n\n" +
-                             "ఈ OTP ని ఎవరితోనూ షేర్ చేయకండి. ఇది కేవలం మీ లాగిన్ కొరకే.";
-            
-            triggerWhatsAppMessage(adminMobile, message);
-        } catch (Exception e) {
-            e.printStackTrace();
+            log.error("Failed to queue WhatsApp delivery OTP for orderId={}", orderId, e);
         }
     }
 
-    @Async // 🚀 ఇది బ్యాక్‌గ్రౌండ్‌లో రన్ అవుతుంది, ఆర్డర్ ప్రాసెస్‌ను ఆపదు
-    private void triggerWhatsAppMessage(String mobile, String message) {
+    public void sendAdminOtpToWhatsApp(String adminMobile, String otp) {
         try {
-            if (mobile == null || mobile.trim().isEmpty()) {
-                System.err.println("❌ WhatsApp Error: Mobile number is null or empty");
+            List params = List.of(textParam(otp));
+            triggerTemplateMessage(adminMobile, "foodiee_admin_otp", "en_US", params);
+        } catch (Exception e) {
+            log.error("Failed to queue WhatsApp admin OTP", e);
+        }
+    }
+
+    @Async
+    public void triggerTemplateMessage(
+            String mobile,
+            String templateName,
+            String languageCode,
+            List bodyParameters) {
+        try {
+            if (!enabled) {
+                log.info("WhatsApp disabled (whatsapp.enabled=false). Skipping template {}", templateName);
                 return;
             }
-            
+
+            if (mobile == null || mobile.trim().isEmpty()) {
+                log.warn("WhatsApp Error: Mobile number is null or empty");
+                return;
+            }
+
+            if (phoneNumberId == null || phoneNumberId.isBlank() || accessToken == null || accessToken.isBlank()) {
+                log.warn("WhatsApp Error: phoneNumberId or accessToken is missing");
+                return;
+            }
+
             String cleanPhone = mobile.replaceAll("[^0-9]", "");
             String formattedPhone = cleanPhone.length() == 10 ? "91" + cleanPhone : cleanPhone;
+            String url = String.format("%s/%s/%s/messages", baseUrl, apiVersion, phoneNumberId);
 
             HttpHeaders headers = new HttpHeaders();
             headers.setContentType(MediaType.APPLICATION_JSON);
+            headers.setBearerAuth(accessToken);
 
-            Map<String, String> requestBody = new HashMap<>();
-            requestBody.put("phone", formattedPhone);
-            requestBody.put("message", message);
+            Map templateMap = new LinkedHashMap();
+            templateMap.put("name", templateName);
+            templateMap.put("language", Map.of("code", languageCode));
+            if (bodyParameters != null && !bodyParameters.isEmpty()) {
+                templateMap.put("components", List.of(
+                        Map.of("type", "body", "parameters", bodyParameters)
+                ));
+            }
 
-            HttpEntity < ?> requestEntity = new HttpEntity<>(requestBody, headers);
+            Map payload = new LinkedHashMap();
+            payload.put("messaging_product", "whatsapp");
+            payload.put("recipient_type", "individual");
+            payload.put("to", formattedPhone);
+            payload.put("type", "template");
+            payload.put("template", templateMap);
 
-            System.out.println("🚀 [WHATSAPP API CALL] Sending to URL: " + whatsappApiUrl + " with Phone: " + formattedPhone);
-            
-            String response = restTemplate.postForObject(whatsappApiUrl, requestEntity, String.class);
-            System.out.println("🚀 [WHATSAPP SENT SUCCESSFULLY] Response: " + response);
-            
+            HttpEntity requestEntity = new HttpEntity(payload, headers);
+            ParameterizedTypeReference responseType = new ParameterizedTypeReference<>() {};
+
+            ResponseEntity response = restTemplate.exchange(
+                    url,
+                    HttpMethod.POST,
+                    requestEntity,
+                    responseType
+            );
+            log.info("WhatsApp Cloud API response for template {}: {}", templateName, response.getBody());
         } catch (Exception e) {
-            System.err.println("❌ Error connecting to WhatsApp bot: " + e.getMessage());
+            log.error("Error calling WhatsApp Cloud API for template {}", templateName, e);
         }
+    }
+
+    private Map textParam(String value) {
+        return Map.of("type", "text", "text", value);
     }
 }

@@ -9,6 +9,7 @@ import com.foodie.repository.UserRepository;
 import com.foodie.service.FirebaseMessagingService;
 import com.foodie.service.NotificationService;
 import com.foodie.service.OrderService;
+import com.foodie.service.WalletService;
 import com.foodie.service.WhatsAppNotificationService;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -16,6 +17,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 
@@ -54,6 +56,9 @@ public class OrderController {
 
 	@Autowired
 	private com.foodie.repository.ShopRepository shopRepository; // షాప్ పేరు కరెక్ట్‌గా తెచ్చుకోవడానికి
+
+	@Autowired
+	private WalletService walletService;
 
 	// కొత్త ఆర్డర్ క్రియేట్ చేయడానికి / ప్లేస్ చేయడానికి (POST API)
 	@PostMapping({ "/create", "/place" })
@@ -343,6 +348,7 @@ public class OrderController {
 			}
 
 			orderRepository.save(order);
+			processReferralRewardIfEligible(order);
 
 			messagingTemplate.convertAndSend("/topic/order/status/" + id, "Delivered");
 			notificationService.sendOrderStatusNotification(
@@ -381,6 +387,7 @@ public class OrderController {
 
 		order.setStatus(status); // ఉదాహరణకు: "Out for Delivery"
 		orderRepository.save(order);
+		processReferralRewardIfEligible(order);
 
 		// వెబ్‌సాకెట్ ద్వారా రియల్-టైమ్ అప్‌డేట్ పంపడం
 		messagingTemplate.convertAndSend("/topic/order/status/" + orderId, status);
@@ -394,5 +401,53 @@ public class OrderController {
 		);
 
 		return ResponseEntity.ok(Map.of("status", "SUCCESS", "message", "Order status updated & notification sent"));
+	}
+
+	private void processReferralRewardIfEligible(Order order) {
+		if (order == null) return;
+
+		String status = order.getStatus();
+		boolean isDelivered = "Delivered".equalsIgnoreCase(status) || "COMPLETED".equalsIgnoreCase(status);
+		if (!isDelivered) return;
+
+		if (order.getTotalAmount() < 199.0) return;
+
+		String customerMobile = order.getCustomerMobile();
+		if (customerMobile == null || customerMobile.trim().isEmpty()) return;
+
+		User customer = userRepository.findFirstByMobile(customerMobile.trim());
+		if (customer == null || customer.isReferralRewardClaimed()) return;
+
+		String refCode = customer.getReferredByCode();
+		if (refCode == null || refCode.trim().isEmpty()) return;
+
+		User referrer = userRepository.findByReferralCode(refCode.trim().toUpperCase());
+		if (referrer == null || referrer.getMobile() == null) return;
+
+		if (referrer.getMobile().trim().equals(customer.getMobile().trim())) return;
+
+		try {
+			double bonus = 20.0;
+			String nowStr = LocalDateTime.now().toString();
+			String orderRef = order.getOrderId() != null && !order.getOrderId().isBlank()
+					? order.getOrderId()
+					: "#" + order.getId();
+
+			walletService.updateWallet(
+					customer.getMobile().trim(),
+					bonus,
+					"🎁 Referral Bonus (+₹20) on Order " + orderRef + " at " + nowStr
+			);
+			walletService.updateWallet(
+					referrer.getMobile().trim(),
+					bonus,
+					"🎁 Referral Bonus (+₹20) from " + customer.getMobile().trim() + " on " + nowStr
+			);
+
+			customer.setReferralRewardClaimed(true);
+			userRepository.save(customer);
+		} catch (Exception e) {
+			System.err.println("Referral wallet credit error: " + e.getMessage());
+		}
 	}
 }
