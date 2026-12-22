@@ -117,11 +117,26 @@ public class MenuController {
 				item.setImageUrl(updatedItem.getImageUrl());
 			item.setAvailable(updatedItem.isAvailable());
 
+			// Variant prices (null ఉంటే clear అవుతుంది)
+			item.setPrice1Kg(updatedItem.getPrice1Kg());
+			item.setPrice500g(updatedItem.getPrice500g());
+			item.setPrice250g(updatedItem.getPrice250g());
+			item.setPrice100g(updatedItem.getPrice100g());
+			item.setHalfPlatePrice(updatedItem.getHalfPlatePrice());
+			item.setHasCustomVariants(
+					(updatedItem.getPrice1Kg() != null && updatedItem.getPrice1Kg() > 0) ||
+					(updatedItem.getPrice500g() != null && updatedItem.getPrice500g() > 0) ||
+					(updatedItem.getPrice250g() != null && updatedItem.getPrice250g() > 0) ||
+					(updatedItem.getPrice100g() != null && updatedItem.getPrice100g() > 0) ||
+					(updatedItem.getHalfPlatePrice() != null && updatedItem.getHalfPlatePrice() > 0)
+			);
+
 			MenuItem saved = menuRepository.save(item);
 			return ResponseEntity.ok(saved);
 		}
 		return ResponseEntity.status(404).body("Menu item not found");
 	}
+
 
 	// ⭐ [NEW - Admin Panel Support] అడ్మిన్ ప్యానెల్ నుండి మెనూ ఐటమ్ డిలీట్
 	// చేయడానికి
