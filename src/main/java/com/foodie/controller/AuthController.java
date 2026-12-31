@@ -78,7 +78,15 @@ public class AuthController {
 	            return ResponseEntity.ok(Map.of("status", "SUCCESS", "message", "Partner registered successfully", "data", saved));
 	        } 
 	        else if (role.equalsIgnoreCase("customer")) {
-	            User existing = userRepository.findFirstByMobile(mobile);
+	            String digitsOnly = mobile.replaceAll("\\D", "");
+	            String cleanMobile = digitsOnly.length() > 10
+	                    ? digitsOnly.substring(digitsOnly.length() - 10)
+	                    : digitsOnly;
+
+	            User existing = userRepository.findFirstByMobile(cleanMobile);
+	            if (existing == null) {
+	                existing = userRepository.findFirstByMobile(mobile.trim());
+	            }
 	            if (existing != null) {
 	                return ResponseEntity.badRequest().body(Map.of("error", "Mobile number already registered!"));
 	            }
@@ -89,10 +97,8 @@ public class AuthController {
 	                return ResponseEntity.badRequest().body(Map.of("error", "Customer name is mandatory"));
 	            }
 
-	            String cleanMobile = mobile.trim();
-	            String digitsOnly = cleanMobile.replaceAll("\\D", "");
-	            String generatedReferralCode = "FOOD" + (digitsOnly.length() >= 5
-	                    ? digitsOnly.substring(digitsOnly.length() - 5)
+	            String generatedReferralCode = "FOOD" + (cleanMobile.length() >= 5
+	                    ? cleanMobile.substring(cleanMobile.length() - 5)
 	                    : String.format("%05d", new Random().nextInt(100000)));
 
 	            User newUser = new User();
@@ -101,19 +107,34 @@ public class AuthController {
 	            newUser.setPassword(request.getPassword());
 	            newUser.setRole("Customer");
 	            newUser.setActive(true);
+	            newUser.setWalletBalance(0.0);
+	            newUser.setReferralRewardClaimed(false);
 	            newUser.setReferralCode(generatedReferralCode);
 
 	            String refCodeInput = request.getReferredByCode();
 	            if (refCodeInput != null && !refCodeInput.trim().isEmpty()) {
 	                String cleanRefCode = refCodeInput.trim().toUpperCase();
 	                User referrer = userRepository.findByReferralCode(cleanRefCode);
-	                if (referrer != null && !cleanMobile.equals(referrer.getMobile())) {
-	                    newUser.setReferredByCode(cleanRefCode);
+	                if (referrer != null) {
+	                    String refMobileDigits = referrer.getMobile() == null
+	                            ? ""
+	                            : referrer.getMobile().replaceAll("\\D", "");
+	                    String cleanRefMobile = refMobileDigits.length() > 10
+	                            ? refMobileDigits.substring(refMobileDigits.length() - 10)
+	                            : refMobileDigits;
+	                    if (!cleanMobile.equals(cleanRefMobile)) {
+	                        newUser.setReferredByCode(cleanRefCode);
+	                    }
 	                }
 	            }
 
 	            User saved = userRepository.save(newUser);
-	            return ResponseEntity.ok(Map.of("status", "SUCCESS", "message", "Customer registered successfully", "data", saved));
+	            return ResponseEntity.ok(Map.of(
+	                    "status", "SUCCESS",
+	                    "message", "Customer registered successfully",
+	                    "referralCode", saved.getReferralCode(),
+	                    "data", saved
+	            ));
 	        }
 	        else if (role.equalsIgnoreCase("shop")) {
 	            Shop existing = shopRepository.findByMobile(mobile);
@@ -480,6 +501,11 @@ public class AuthController {
 			e.printStackTrace();
 			return ResponseEntity.status(500).body(Map.of("error", "Internal Error: " + e.getMessage()));
 		}
+	}
+	private String normalizeMobile10(String raw) {
+		if (raw == null) return "";
+		String digits = raw.replaceAll("\\D", "");
+		return digits.length() > 10 ? digits.substring(digits.length() - 10) : digits;
 	}
 }
 

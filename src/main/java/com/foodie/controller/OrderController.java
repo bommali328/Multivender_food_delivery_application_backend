@@ -3,15 +3,15 @@ package com.foodie.controller;
 import com.foodie.model.Order;
 import com.foodie.model.User;
 import com.foodie.repository.CustomerRepository;
-import com.foodie.repository.DeliveryPartnerRepository; // ఇది ఇంపార్టెంట్
+import com.foodie.repository.DeliveryPartnerRepository;
 import com.foodie.repository.OrderRepository;
+import com.foodie.repository.ShopRepository;
 import com.foodie.repository.UserRepository;
 import com.foodie.service.FirebaseMessagingService;
 import com.foodie.service.NotificationService;
 import com.foodie.service.OrderService;
 import com.foodie.service.WalletService;
 import com.foodie.service.WhatsAppNotificationService;
-
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
@@ -33,14 +33,13 @@ public class OrderController {
 	private UserRepository userRepository;
 
 	@Autowired
-	private DeliveryPartnerRepository deliveryPartnerRepository; // ✅ డెలివరీ పార్టనర్ రిపాజిటరీ ఇంజెక్ట్ చేయబడింది
+	private DeliveryPartnerRepository deliveryPartnerRepository;
 
 	@Autowired
 	private SimpMessagingTemplate messagingTemplate;
 
 	@Autowired
 	private WhatsAppNotificationService whatsAppNotificationService;
-	// వాట్సాప్ సర్వీస్ ఆటో-వైరింగ్
 
 	@Autowired
 	private CustomerRepository customerRepository;
@@ -55,7 +54,7 @@ public class OrderController {
 	private OrderService orderAssignmentService;
 
 	@Autowired
-	private com.foodie.repository.ShopRepository shopRepository; // షాప్ పేరు కరెక్ట్‌గా తెచ్చుకోవడానికి
+	private ShopRepository shopRepository;
 
 	@Autowired
 	private WalletService walletService;
@@ -71,24 +70,29 @@ public class OrderController {
 		}
 
 		if (order.getStatus() == null) {
-			order.setStatus("Pending"); // 👈 మొదట Pending లో ఉంచాలి
+			order.setStatus("Pending");
 		}
 
-		// 🏪 2. షాప్ ఐడీ ఉండి, డేటాబేస్ నుండి కరెక్ట్ షాప్ పేరు తెచ్చి సెట్ చేయడం (డిఫాల్ట్ పేర్లు ఉండవు)
+		// 🏪 2. షాప్ ఐడీ ఉండి, డేటాబేస్ నుండి కరెక్ట్ షాప్ పేరు తెచ్చి సెట్ చేయడం
 		if (order.getShopId() != null) {
 			com.foodie.model.Shop shop = shopRepository.findById(order.getShopId()).orElse(null);
 			if (shop != null && shop.getShopName() != null && !shop.getShopName().trim().isEmpty()) {
 				order.setShopName(shop.getShopName().trim());
 			} else {
 				System.err.println("❌ Order Failed: Valid Shop not found for Shop ID: " + order.getShopId());
-				return ResponseEntity.status(400).body(null); // సరైన షాప్ లేకపోతే ఆర్డర్ రిజెక్ట్ అవుతుంది
+				return ResponseEntity.status(400).body(null);
 			}
 		} else {
 			System.err.println("❌ Order Failed: Shop ID is missing!");
-			return ResponseEntity.status(400).body(null); // షాప్ ఐడీ లేకపోయినా ఆర్డర్ తీసుకోకూడదు
+			return ResponseEntity.status(400).body(null);
 		}
 
 		// కస్టమర్ పేరు లేకపోతే యూజర్ రిపాజిటరీ నుండి ఫెచ్ చేసి సెట్ చేయడం
+		String normalizedCustomerMobile = normalizeMobile10(order.getCustomerMobile());
+		if (!normalizedCustomerMobile.isEmpty()) {
+			order.setCustomerMobile(normalizedCustomerMobile);
+		}
+
 		if (order.getCustomerName() == null || order.getCustomerName().trim().isEmpty()) {
 			User existingUser = userRepository.findFirstByMobile(order.getCustomerMobile());
 			if (existingUser != null && existingUser.getName() != null) {
@@ -98,21 +102,20 @@ public class OrderController {
 			}
 		}
 
-		// 3. మొదటి ఆర్డర్ అయితే డెలివరీ ఫీజు ఫ్రీ చేయడం, లేదంటే దూరం (Distance) బట్టి ఫీజు క్యాలెక్యులేట్ చేయడం
+		// 3. మొదటి ఆర్డర్ అయితే డెలివరీ ఫీజు ఫ్రీ చేయడం, లేదంటే దూరం ఆధారంగా ఫీజు లెక్కించడం
 		String customerMobile = order.getCustomerMobile();
 		long previousOrdersCount = orderRepository.countByCustomerMobile(customerMobile);
 
 		if (previousOrdersCount == 0) {
 			order.setDeliveryFee(0.0);
 		} else {
-			// 📐 షాప్ మరియు కస్టమర్ మధ్య దూరం (Distance) ఆధారంగా డెలివరీ ఫీజు లెక్కించడం
 			double shopLat = order.getShopLat();
 			double shopLng = order.getShopLng();
 			double customerLat = order.getCustomerLat();
 			double customerLng = order.getCustomerLng();
 
 			if (shopLat != 0.0 && shopLng != 0.0 && customerLat != 0.0 && customerLng != 0.0) {
-				double earthRadius = 6371; // కిలోమీటర్లలో భూమి వ్యాసార్థం
+				double earthRadius = 6371;
 				double dLat = Math.toRadians(customerLat - shopLat);
 				double dLon = Math.toRadians(customerLng - shopLng);
 				double a = Math.sin(dLat / 2) * Math.sin(dLat / 2)
@@ -121,14 +124,13 @@ public class OrderController {
 				double c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 				double distanceKm = earthRadius * c;
 
-				// 💰 ఫీజు లాజిక్: 2 కి.మీ వరకు రూ. 20, ఆపై ప్రతి అదనపు కిమీకి రూ. 10 అదనం
 				double calculatedFee = 20.0;
 				if (distanceKm > 2.0) {
 					calculatedFee = 20.0 + Math.ceil(distanceKm - 2.0) * 10.0;
 				}
 				order.setDeliveryFee(calculatedFee);
 			} else {
-				order.setDeliveryFee(20.0); // డిఫాల్ట్ ఫీజు
+				order.setDeliveryFee(20.0);
 			}
 		}
 
@@ -153,12 +155,6 @@ public class OrderController {
 		// 6. ఆర్డర్‌ని డేటాబేస్‌లో సేవ్ చేయడం
 		Order savedOrder = orderRepository.save(order);
 
-		System.out.println("📌 [DEBUG] Order Saved Successfully with ID: " + savedOrder.getId());
-		System.out.println("📌 [DEBUG] Customer Mobile: " + savedOrder.getCustomerMobile());
-		System.out.println("📌 [DEBUG] Shop Name: " + savedOrder.getShopName());
-		System.out.println("📌 [DEBUG] Delivery Address: " + savedOrder.getDeliveryAddress());
-
-		// కస్టమర్‌కి ఆర్డర్ ప్లేస్ అయిన పుష్ నోటిఫికేషన్ పంపడం
 		try {
 			notificationService.sendOrderStatusNotification(
 					savedOrder.getId(),
@@ -170,11 +166,8 @@ public class OrderController {
 			System.err.println("Customer order placed push error: " + e.getMessage());
 		}
 
-		// ========================================================
-		// 📱 వాట్సాప్ ఆటోమేటిక్ నోటిఫికేషన్స్ & OTP పంపడం (Async Background Call)
-		// ========================================================
+		// 📱 వాట్సాప్ ఆటోమేటిక్ నోటిఫికేషన్స్ & OTP (Async)
 		try {
-			// ఇక్కడ మెసేజ్ పంపే పనులు అన్నీ @Async ద్వారా బ్యాక్‌గ్రౌండ్‌లో రన్ అవుతాయి కాబట్టి ఆర్డర్ ఇన్‌స్టెంట్‌గా సక్సెస్ అవుతుంది
 			whatsAppNotificationService.sendOrderConfirmationToWhatsApp(
 					savedOrder.getCustomerMobile(),
 					savedOrder.getId(),
@@ -193,9 +186,6 @@ public class OrderController {
 				);
 			}
 
-			// ========================================================
-			// 🏪 షాప్ ఓనర్‌కి వాట్సాప్ ఆటోమేటిక్ ఆర్డర్ అలర్ట్ పంపడం
-			// ========================================================
 			com.foodie.model.Shop targetShop = shopRepository.findById(savedOrder.getShopId()).orElse(null);
 			if (targetShop != null && targetShop.getMobile() != null && !targetShop.getMobile().isBlank()) {
 				String digitsOnly = targetShop.getMobile().replaceAll("\\D", "");
@@ -214,27 +204,23 @@ public class OrderController {
 		} catch (Exception e) {
 			System.err.println("WhatsApp background trigger warning: " + e.getMessage());
 		}
-		// ========================================================
+
 		// 🚀 SMART 1-BY-1 DELIVERY PARTNER ASSIGNMENT
-		// ========================================================
 		try {
 			orderAssignmentService.assignOrderToAppropriatePartner(savedOrder.getId());
 		} catch (Exception e) {
 			System.err.println("Smart partner assignment failed: " + e.getMessage());
 		}
 
-		// షాప్ ఓనర్‌కి పాప్-అప్ నోటిఫికేషన్ పంపడం
+		// షాప్ ఓనర్‌కి పాప్-అప్ & FCM నోటిఫికేషన్
 		if (savedOrder.getShopId() != null) {
 			messagingTemplate.convertAndSend("/topic/shop/" + savedOrder.getShopId(), savedOrder);
 			messagingTemplate.convertAndSend("/topic/shop/orders/" + savedOrder.getShopId(), savedOrder);
 
-			// 🌟 షాప్ ఓనర్ యాప్ క్లోజ్ చేసినా/మినిమైజ్ చేసినా FCM పుష్ నోటిఫికేషన్ పంపడానికి:
 			com.foodie.model.Shop shop = shopRepository.findById(savedOrder.getShopId()).orElse(null);
 			if (shop != null && shop.getFcmToken() != null && !shop.getFcmToken().isEmpty()) {
 				String shopTitle = "🔔 𝙁𝙤𝙤𝙙𝙞𝙚𝙚 • New Order Received! 🚀";
 				String shopBody = "📦 Order #" + (savedOrder.getOrderId() != null ? savedOrder.getOrderId() : savedOrder.getId()) + " has arrived! Tap to accept.";
-
-				// కస్టమర్‌కి వాడినట్టే నోటిఫికేషన్ సర్వీస్‌ని ఉపయోగించి షాప్ ఓనర్‌కి పంపడం
 				notificationService.sendPushNotificationToCustomer(shop.getFcmToken(), shopTitle, shopBody, savedOrder.getImageUrl());
 			}
 		}
@@ -242,28 +228,24 @@ public class OrderController {
 		return ResponseEntity.ok(savedOrder);
 	}
 
-	// కస్టమర్ మొబైల్ నంబర్ ఆధారంగా ఆర్డర్ హిస్టరీ చూడటానికి (GET API)
 	@GetMapping("/customer/{mobile}")
 	public ResponseEntity<List<Order>> getOrdersByCustomer(@PathVariable String mobile) {
 		List<Order> orders = orderRepository.findByCustomerMobileOrderByIdDesc(mobile);
 		return ResponseEntity.ok(orders);
 	}
 
-	// డెలివరీ పార్టనర్ ఐడీ ఆధారంగా ఆర్డర్ హిస్టరీ తెచ్చుకోవడానికి (GET API)
 	@GetMapping("/partner/history/{partnerId}")
 	public ResponseEntity<List<Order>> getPartnerOrderHistory(@PathVariable Long partnerId) {
 		List<Order> partnerOrders = orderRepository.findByDeliveryPartnerId(partnerId);
 		return ResponseEntity.ok(partnerOrders);
 	}
 
-	// షాప్ ఐడీ ఆధారంగా ఆర్డర్స్ ఫెచ్ చేయడానికి
 	@GetMapping("/shop/{shopId}")
 	public ResponseEntity<List<Order>> getOrdersByShop(@PathVariable Long shopId) {
 		List<Order> orders = orderRepository.findByShopIdOrderByIdDesc(shopId);
 		return ResponseEntity.ok(orders);
 	}
 
-	// 🛡️ ADMIN PANEL ENDPOINT
 	@GetMapping({ "/all", "/admin/all" })
 	public ResponseEntity<List<Order>> getAllOrdersForAdmin() {
 		List<Order> allOrders = orderRepository.findAll();
@@ -275,7 +257,6 @@ public class OrderController {
 			@RequestBody(required = false) Order deliveryPayload) {
 		Order order = orderRepository.findById(id).orElse(null);
 		if (order != null) {
-			// 🔴 స్టేటస్‌ను స్పష్టంగా ACCEPTED అని మార్చాలి
 			order.setStatus("ACCEPTED");
 
 			if (deliveryPayload != null) {
@@ -310,7 +291,6 @@ public class OrderController {
 		}
 	}
 
-	// ✅ డెలివరీ యాప్ ఆటో-పోలింగ్ కోసం పెండింగ్ ఆర్డర్స్ బ్యాకప్ API (Fixed)
 	@GetMapping("/pending-delivery/{partnerId}")
 	public ResponseEntity<List<Order>> getPendingDeliveriesForPartner(@PathVariable Long partnerId) {
 		try {
@@ -329,7 +309,6 @@ public class OrderController {
 		}
 	}
 
-	// డెలివరీ కంప్లీట్ చేయడానికి OTP వెరిఫై చేసే API (POST API)
 	@PostMapping("/verify-delivery/{id}")
 	public ResponseEntity<?> verifyAndCompleteDelivery(@PathVariable Long id, @RequestBody Map<String, String> payload) {
 		Order order = orderRepository.findById(id).orElse(null);
@@ -368,7 +347,6 @@ public class OrderController {
 	public ResponseEntity<?> declineOrder(@PathVariable Long id, @RequestBody Map<String, Long> payload) {
 		Order order = orderRepository.findById(id).orElse(null);
 		if (order != null) {
-			// Decline chesinappudu delivery partner assignment ni remove cheyali
 			order.setDeliveryPartnerId(null);
 			order.setStatus("Declined");
 			orderRepository.save(order);
@@ -377,7 +355,6 @@ public class OrderController {
 		return ResponseEntity.status(404).body("Order not found");
 	}
 
-	// ఆర్డర్ స్టేటస్ అప్‌డేట్ చేయడానికి మరియు కస్టమర్‌కి పుష్ నోటిఫికేషన్ పంపడానికి (PUT API)
 	@PutMapping({ "/status/{orderId}", "/update-status/{orderId}" })
 	public ResponseEntity<?> updateOrderStatus(@PathVariable Long orderId, @RequestParam String status) {
 		Order order = orderRepository.findById(orderId).orElse(null);
@@ -385,14 +362,11 @@ public class OrderController {
 			return ResponseEntity.status(404).body(Map.of("error", "Order not found"));
 		}
 
-		order.setStatus(status); // ఉదాహరణకు: "Out for Delivery"
+		order.setStatus(status);
 		orderRepository.save(order);
 		processReferralRewardIfEligible(order);
 
-		// వెబ్‌సాకెట్ ద్వారా రియల్-టైమ్ అప్‌డేట్ పంపడం
 		messagingTemplate.convertAndSend("/topic/order/status/" + orderId, status);
-
-		// 🌟 స్టేటస్‌కి తగ్గట్టు కస్టమర్‌కి పుష్ నోటిఫికేషన్ పంపడం
 		notificationService.sendOrderStatusNotification(
 				orderId,
 				order.getCustomerMobile(),
@@ -403,7 +377,7 @@ public class OrderController {
 		return ResponseEntity.ok(Map.of("status", "SUCCESS", "message", "Order status updated & notification sent"));
 	}
 
-	private void processReferralRewardIfEligible(Order order) {
+	private synchronized void processReferralRewardIfEligible(Order order) {
 		if (order == null) return;
 
 		String status = order.getStatus();
@@ -412,10 +386,13 @@ public class OrderController {
 
 		if (order.getTotalAmount() < 199.0) return;
 
-		String customerMobile = order.getCustomerMobile();
-		if (customerMobile == null || customerMobile.trim().isEmpty()) return;
+		String buyerMobile = normalizeMobile10(order.getCustomerMobile());
+		if (buyerMobile.isEmpty()) return;
 
-		User customer = userRepository.findFirstByMobile(customerMobile.trim());
+		User customer = userRepository.findFirstByMobile(buyerMobile);
+		if (customer == null) {
+			customer = userRepository.findFirstByMobile(order.getCustomerMobile().trim());
+		}
 		if (customer == null || customer.isReferralRewardClaimed()) return;
 
 		String refCode = customer.getReferredByCode();
@@ -424,9 +401,13 @@ public class OrderController {
 		User referrer = userRepository.findByReferralCode(refCode.trim().toUpperCase());
 		if (referrer == null || referrer.getMobile() == null) return;
 
-		if (referrer.getMobile().trim().equals(customer.getMobile().trim())) return;
+		String referrerMobile = normalizeMobile10(referrer.getMobile());
+		if (referrerMobile.isEmpty() || referrerMobile.equals(buyerMobile)) return;
 
 		try {
+			customer.setReferralRewardClaimed(true);
+			userRepository.saveAndFlush(customer);
+
 			double bonus = 20.0;
 			String nowStr = LocalDateTime.now().toString();
 			String orderRef = order.getOrderId() != null && !order.getOrderId().isBlank()
@@ -434,20 +415,23 @@ public class OrderController {
 					: "#" + order.getId();
 
 			walletService.updateWallet(
-					customer.getMobile().trim(),
+					buyerMobile,
 					bonus,
 					"🎁 Referral Bonus (+₹20) on Order " + orderRef + " at " + nowStr
 			);
 			walletService.updateWallet(
-					referrer.getMobile().trim(),
+					referrerMobile,
 					bonus,
-					"🎁 Referral Bonus (+₹20) from " + customer.getMobile().trim() + " on " + nowStr
+					"🎁 Referral Bonus (+₹20) from " + buyerMobile + " on " + nowStr
 			);
-
-			customer.setReferralRewardClaimed(true);
-			userRepository.save(customer);
 		} catch (Exception e) {
 			System.err.println("Referral wallet credit error: " + e.getMessage());
 		}
+	}
+
+	private String normalizeMobile10(String raw) {
+		if (raw == null) return "";
+		String digits = raw.replaceAll("\\D", "");
+		return digits.length() > 10 ? digits.substring(digits.length() - 10) : digits;
 	}
 }

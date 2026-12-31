@@ -9,4 +9,5 @@ public interface UserRepository extends JpaRepository<User, String> {
     User findByMobile(String mobile);
     User findFirstByMobile(String mobile);
     User findByReferralCode(String referralCode);
+    boolean existsByReferralCode(String referralCode);
 }
