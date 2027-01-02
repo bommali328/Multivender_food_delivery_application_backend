@@ -36,7 +36,6 @@ public class WalletService {
             if (existing.getTransactions() == null) {
                 existing.setTransactions(new ArrayList<>());
             } else {
-                // Lazy collection ను transaction లోపలే initialize చేయడం
                 existing.setTransactions(new ArrayList<>(existing.getTransactions()));
             }
             return existing;
@@ -70,5 +69,35 @@ public class WalletService {
             saved.setTransactions(new ArrayList<>(saved.getTransactions()));
         }
         return saved;
+    }
+
+    @Transactional
+    public UserWallet debitWallet(String mobile, double amount, String reason, String referenceId) {
+        UserWallet wallet = getWalletByMobile(mobile);
+
+        if (wallet.getTransactions() == null) {
+            wallet.setTransactions(new ArrayList<>());
+        }
+
+        if (referenceId != null && !referenceId.isBlank()) {
+            String ref = referenceId.trim();
+            boolean alreadyDebited = wallet.getTransactions().stream()
+                    .anyMatch(entry -> entry != null && entry.contains(ref));
+            if (alreadyDebited) {
+                return wallet;
+            }
+        }
+
+        double debitAmount = Math.abs(amount);
+        if (wallet.getWalletBalance() < debitAmount) {
+            throw new IllegalStateException("Insufficient wallet balance");
+        }
+
+        String label = (reason != null && !reason.isBlank()) ? reason.trim() : "Wallet Debit";
+        String txEntry = (referenceId != null && !referenceId.isBlank())
+                ? "DEBIT - ₹" + debitAmount + " - " + label + " [" + referenceId.trim() + "]"
+                : "DEBIT - ₹" + debitAmount + " - " + label;
+
+        return updateWallet(mobile, -debitAmount, txEntry);
     }
 }

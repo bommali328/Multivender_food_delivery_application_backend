@@ -26,9 +26,23 @@ public class CustomerProfileController {
         return digits.length() > 10 ? digits.substring(digits.length() - 10) : digits;
     }
 
-    @GetMapping("/customer/profile")
-    public ResponseEntity<?> getCustomerProfile(@RequestParam(required = false) String mobile) {
-        String norm = normalizeMobile10(mobile);
+    @RequestMapping(value = "/customer/profile", method = {
+            RequestMethod.GET, RequestMethod.POST, RequestMethod.PUT
+    })
+    public ResponseEntity<?> getCustomerProfile(
+            @RequestParam(required = false) String mobile,
+            @RequestHeader(value = "X-User-Mobile", required = false) String headerMobile,
+            @RequestBody(required = false) Map<String, Object> reqBody
+    ) {
+        String raw = mobile;
+        if ((raw == null || raw.isBlank()) && reqBody != null && reqBody.get("mobile") != null) {
+            raw = String.valueOf(reqBody.get("mobile"));
+        }
+        if (raw == null || raw.isBlank()) {
+            raw = headerMobile;
+        }
+
+        String norm = normalizeMobile10(raw);
         if (norm.length() != 10) {
             return ResponseEntity.badRequest().body(Map.of("error", "Valid 10-digit mobile is required"));
         }
@@ -50,6 +64,7 @@ public class CustomerProfileController {
         body.put("referredByCode", u.getReferredByCode());
         return ResponseEntity.ok(body);
     }
+
 
     @GetMapping("/scratch-cards/customer/{mobile}")
     public ResponseEntity<?> getCustomerScratchCards(@PathVariable String mobile) {
